@@ -162,3 +162,7 @@ Con il servizio installato:
 - [ ] I limiti di CPU e memoria sono rispettati anche dal servizio installato
 
 </details>
+
+## Licenza
+
+[MIT](LICENSE)

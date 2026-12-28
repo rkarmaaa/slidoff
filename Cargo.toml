@@ -3,6 +3,7 @@ name = "slidoff"
 version = "1.0.0"
 edition = "2021"
 description = "Scorri sull'iPhone e il PC si spegne."
+license = "MIT"
 publish = false
 
 [dependencies]
