@@ -1,0 +1,813 @@
+<!doctype html>
+<html lang="it" data-pc="{{PC}}" data-delay="{{DELAY}}" data-trial="{{TRIAL}}" data-version="{{VERSION}}">
+<head>
+<meta charset="utf-8">
+<title>Slidoff</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="text-scale" content="scale">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#1c1c1f">
+<meta name="format-detection" content="telephone=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Slidoff">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/icon.png">
+<style>
+:root {
+  --ink: #fff;
+  --soft: #adadb3;
+  --line: #424248;
+  --panel: #28282c;
+  --accent: #ff5147;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --spring: linear(0, .095, .288, .492, .667, .799, .891, .95, .984, 1.002, 1.009, 1.011, 1.01, 1.008, 1.006, 1.004, 1.002, 1.001, 1);
+  color-scheme: dark;
+  background: #1c1c1f;
+}
+/* Su iPhone segue la dimensione del testo scelta nelle Impostazioni. */
+@supports (font: -apple-system-body) { html { font: -apple-system-body } }
+* { box-sizing: border-box; margin: 0 }
+[hidden] { display: none !important }
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  font-family: -apple-system, system-ui, sans-serif;
+  line-height: 1.45;
+  color: var(--ink);
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+main {
+  width: 100%;
+  max-width: 388px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding:
+    calc(env(safe-area-inset-top) + clamp(1.5rem, 5vh, 3rem))
+    calc(env(safe-area-inset-right) + 24px)
+    calc(env(safe-area-inset-bottom) + clamp(1.5rem, 6vh, 3.5rem))
+    calc(env(safe-area-inset-left) + 24px);
+}
+h1 { font-size: 1.6rem; font-weight: 500; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere }
+#status { display: flex; align-items: center; gap: .6em; margin-top: .4rem; font: .9rem/1.45 var(--mono); color: var(--soft) }
+/* Pieno se il PC è acceso, vuoto altrimenti: non conta solo il colore. */
+#status i { transition: background-color .3s, border-color .3s; flex: none; width: .65em; height: .65em; border-radius: 50%; border: 1.5px solid currentColor }
+[data-state=ready] #status i { animation: pop .5s ease-out }
+@keyframes pop { 40% { transform: scale(1.7) } }
+[data-state=ready] #status i, [data-state=cancelled] #status i { background: #3ddc84; border-color: #3ddc84 }
+.trial { margin-top: .4rem; font: .8rem/1.45 var(--mono); color: var(--soft) }
+
+/* Display a punti */
+#middle { flex: 1; display: flex; flex-direction: column; justify-content: center }
+#matrix { display: block; width: 100%; fill: #fff }
+#matrix .base { fill: #323237 }
+#lit circle { transform-box: fill-box; transform-origin: center; transition: opacity .28s ease-out, transform .45s var(--spring) }
+#lit.cut circle { transition: none }
+#lit.back g { transition: opacity .35s ease-out }
+[data-state=error] #matrix { fill: var(--accent) }
+[data-state=error] #matrix .base { fill: #323237 }
+/* Tre punti che si accendono in sequenza. */
+[data-state=checking] #lit g, [data-state=closing] #lit g { animation: pulse 1.2s ease-in-out infinite }
+#lit g:nth-child(-n+6) { animation-delay: -.4s }
+#lit g:nth-child(n+7) { animation-delay: -.2s }
+#lit g:nth-child(n+13) { animation-delay: 0s }
+@keyframes pulse { 50% { opacity: .2 } }
+[data-state=error] #matrix { animation: shake .45s ease-out }
+@keyframes shake { 20% { transform: translateX(-7px) } 45% { transform: translateX(5px) } 70% { transform: translateX(-3px) } }
+[data-state=off] #lit { animation: sleep 2.5s 1s ease-in-out forwards }
+@keyframes sleep { to { opacity: .5 } }
+#words { min-height: 6.5rem; padding-top: 1.5rem }
+#big { font-size: 1.4rem; font-weight: 500; letter-spacing: -.01em; line-height: 1.25 }
+#note { margin-top: .35rem; color: var(--soft) }
+
+#dock { min-height: 72px; display: grid; position: relative }
+button {
+  font: inherit;
+  font-weight: 500;
+  min-height: 56px;
+  padding: .6em 1.4em;
+  border: 0;
+  border-radius: 999px;
+  color: #1c1c1f;
+  background: #fff;
+  cursor: pointer;
+  transition: transform .4s var(--spring), opacity .2s;
+}
+button:active { transform: scale(.96); opacity: .85; transition-duration: .1s }
+button:disabled { opacity: .5 }
+button.quiet { color: var(--ink); background: none; box-shadow: inset 0 0 0 1px #7a7a82 }
+button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
+#cancel, #again { min-height: 72px; font-size: 1.1rem }
+
+/* Slider */
+#track {
+  position: relative;
+  height: 72px;
+  border-radius: 36px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+  touch-action: none;
+  transition: opacity .3s;
+}
+#track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #ff514726;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  opacity: 0;
+  transition: opacity .15s;
+  pointer-events: none;
+}
+#track.armed::after { opacity: 1 }
+#track.off { opacity: .4 }
+#label { position: absolute; inset: 0 16px 0 72px; display: grid; place-items: center; pointer-events: none }
+#label > div { position: relative; overflow: hidden; white-space: nowrap; font-size: min(1.1rem, 5.8vw, 24px); line-height: 1.6; color: #a6a6ac }
+/* Il riflesso è una finestra che scorre su una copia chiara del testo,
+   ferma perché si muove al contrario: si animano solo trasformazioni. */
+.sheen {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 50%;
+  overflow: hidden;
+  color: #fff;
+  -webkit-mask-image: linear-gradient(90deg, #0000, #000 50%, #0000);
+  mask-image: linear-gradient(90deg, #0000, #000 50%, #0000);
+  transform: translateX(-100%);
+  animation: sweep 3.4s linear infinite;
+}
+.sheen span { display: block; width: 200%; transform: translateX(50%); animation: hold 3.4s linear infinite }
+@keyframes sweep { 75%, 100% { transform: translateX(200%) } }
+@keyframes hold { 75%, 100% { transform: translateX(-100%) } }
+.off .sheen { display: none }
+#knob { position: absolute; z-index: 1; left: 4px; top: 4px; width: 64px; height: 64px; touch-action: none; cursor: grab; will-change: transform }
+#knob > div {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  color: #d3121f;
+  transition: transform .35s var(--spring);
+}
+#knob.held { cursor: grabbing }
+#knob.held > div { transform: scale(1.05) }
+.armed #knob.held > div { transform: scale(1.1) }
+#knob svg { transition: transform .35s var(--spring) }
+.armed #knob svg { transform: scale(1.12) }
+#knob svg { grid-area: 1 / 1; width: 28px; height: 28px }
+.busy { display: none; width: 30px; height: 30px; grid-area: 1 / 1; border: 3px solid #d3121f33; border-top-color: #d3121f; border-radius: 50%; animation: spin .8s linear infinite }
+[data-state=sending] #knob svg { display: none }
+[data-state=sending] .busy { display: block }
+@keyframes spin { to { transform: rotate(1turn) } }
+.back #knob { transition: transform .5s cubic-bezier(.2, .9, .3, 1); transition-timing-function: var(--spring) }
+.back #label { transition: opacity .35s ease-out }
+
+/* Avviso di aggiornamento */
+#update {
+  position: absolute;
+  bottom: calc(100% + 16px);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  padding: 10px 10px 10px 20px;
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  background: var(--panel);
+}
+body:not([data-state=ready]) #update { display: none }
+#update p { flex: 1 1 9rem; font-size: .95rem; font-weight: 500 }
+#update small { display: block; font-size: .8rem; font-weight: 400; color: var(--soft) }
+#update button { min-height: 44px; padding-block: .3em }
+
+/* Alternativa allo slider per VoiceOver e tastiera: visibile con il focus. */
+#press { margin-top: 1rem }
+#press:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+dialog, dialog::backdrop { opacity: 0; transition: opacity .22s ease-out, transform .4s var(--spring), display .22s allow-discrete, overlay .22s allow-discrete }
+dialog { transform: translateY(16px) scale(.96) }
+dialog[open], dialog[open]::backdrop { opacity: 1; transform: none }
+@starting-style {
+  dialog[open], dialog[open]::backdrop { opacity: 0 }
+  dialog[open] { transform: translateY(16px) scale(.96) }
+}
+dialog { width: min(21rem, calc(100vw - 48px)); margin: auto; padding: 1.5rem; border: 1px solid var(--line); border-radius: 28px; color: var(--ink); background: var(--panel) }
+dialog::backdrop { background: #1c1c1fd0 }
+dialog h2 { font-size: 1.4rem; font-weight: 500 }
+dialog p { margin: .35rem 0 1.5rem; color: var(--soft) }
+dialog div { display: grid; gap: .75rem }
+
+/* Abbinamento */
+.guide { margin: auto 0; display: grid; gap: 1.25rem }
+.guide p { color: var(--soft) }
+.guide b { font-weight: 500; color: var(--ink) }
+.guide ol { padding: 0; list-style: none; counter-reset: step; border-top: 1px solid var(--line) }
+.guide li { counter-increment: step; position: relative; padding: 1rem 0 1rem 2.4rem; border-bottom: 1px solid var(--line) }
+.guide li::before { content: counter(step); position: absolute; left: 0; font-family: var(--mono); color: var(--accent) }
+.guide small { display: block; font-size: .85rem; color: var(--soft) }
+input {
+  width: 100%;
+  font: 1rem var(--mono);
+  padding: 1em 1.2em;
+  border: 1px solid #7a7a82;
+  border-radius: 18px;
+  color: var(--ink);
+  background: var(--panel);
+  -webkit-user-select: text;
+  user-select: text;
+}
+.guide form { display: grid; gap: .75rem }
+.guide .wrong { color: #ff7a72 }
+
+@media (max-height: 480px) { #matrix { max-height: 32vh } #words { min-height: 0; padding-top: .75rem } main { gap: .75rem; padding-block: 1rem } }
+@media (prefers-reduced-motion: reduce) {
+  .sheen { display: none }
+  .back #knob, .back #label, #knob > div, #knob svg, button, #lit circle { transition: none }
+  dialog, dialog[open] { transform: none; transition-property: opacity, display, overlay }
+  button:active { transform: none }
+  #lit g, #matrix, #status i { animation: none !important }
+  .busy { animation-duration: 3s }
+}
+</style>
+</head>
+<body>
+
+<main id="app" hidden>
+  <header>
+    <h1 class="pc"></h1>
+    <p id="status" role="status"><i></i><span id="text"></span></p>
+    <p class="trial" hidden>Prova: il PC non si spegne davvero</p>
+  </header>
+  <section id="middle">
+    <svg id="matrix" viewBox="0 0 19 9" role="img"><g id="lit"></g></svg>
+    <div id="words"><p id="big"></p><p id="note" role="status"></p></div>
+  </section>
+  <section id="dock">
+    <aside id="update" role="status" hidden>
+      <p>Nuova versione<small>Pronta sul PC</small></p>
+      <button id="renew">Aggiorna</button>
+    </aside>
+    <div id="track" aria-hidden="true">
+      <div id="label"><div>scorri per spegnere<div class="sheen"><span>scorri per spegnere</span></div></div></div>
+      <div id="knob"><div>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 3v8.5M7 6.2a7.6 7.6 0 1 0 10 0"/></svg>
+        <span class="busy"></span>
+      </div></div>
+    </div>
+    <button id="press">Spegni il PC</button>
+    <button id="cancel" hidden>Annulla</button>
+    <button id="again" class="quiet" hidden></button>
+  </section>
+</main>
+
+<main id="setup" hidden>
+  <div class="guide">
+    <h1>Aggiungi Slidoff alla Home</h1>
+    <p>La chiave è valida. Ora serve solo l’icona per spegnere <b class="pc"></b>.</p>
+    <ol>
+      <li>Tocca <b>Condividi</b><small>Il quadrato con la freccia verso l’alto. In alcune versioni di iOS è nel menu con i tre puntini.</small></li>
+      <li>Scegli <b>Aggiungi alla schermata Home</b><small>Se vedi “Apri come app web”, lascialo attivo.</small></li>
+      <li>Apri Slidoff dalla nuova icona</li>
+    </ol>
+    <button id="copy" class="quiet">Copia chiave</button>
+    <p id="copied" role="status">Serve solo se l’app chiede la chiave. Dopo l’abbinamento elimina questa pagina dalla cronologia di Safari: l’indirizzo contiene la chiave.</p>
+    <button id="here" class="quiet" hidden>Prova lo slider qui</button>
+  </div>
+</main>
+
+<main id="pair" hidden>
+  <div class="guide">
+    <h1>Abbina il PC</h1>
+    <p>Sul PC, in un terminale aperto come amministratore, esegui <b>slidoff pair</b> e inquadra il QR con la fotocamera.</p>
+    <p>Se hai già aperto la pagina in Safari, tocca lì “Copia chiave” e incollala qui.</p>
+    <form id="form" novalidate>
+      <label for="key">Chiave</label>
+      <input id="key" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="hint">
+      <p id="hint" role="status"></p>
+      <button>Abbina</button>
+    </form>
+  </div>
+</main>
+
+<dialog id="ask" aria-labelledby="question">
+  <h2 id="question">Spegnere il PC?</h2>
+  <p>Avrai qualche secondo per annullare.</p>
+  <div><button id="yes">Spegni</button><button id="no" class="quiet" autofocus>Non spegnere</button></div>
+</dialog>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const info = document.documentElement.dataset;
+const PC = info.pc, DELAY = +info.delay || 10, TRIAL = !!info.trial;
+
+/* ---------- HMAC-SHA256: crypto.subtle non esiste su HTTP ---------- */
+
+const ROUND = Uint32Array.from((
+  '428a2f98 71374491 b5c0fbcf e9b5dba5 3956c25b 59f111f1 923f82a4 ab1c5ed5 ' +
+  'd807aa98 12835b01 243185be 550c7dc3 72be5d74 80deb1fe 9bdc06a7 c19bf174 ' +
+  'e49b69c1 efbe4786 0fc19dc6 240ca1cc 2de92c6f 4a7484aa 5cb0a9dc 76f988da ' +
+  '983e5152 a831c66d b00327c8 bf597fc7 c6e00bf3 d5a79147 06ca6351 14292967 ' +
+  '27b70a85 2e1b2138 4d2c6dfc 53380d13 650a7354 766a0abb 81c2c92e 92722c85 ' +
+  'a2bfe8a1 a81a664b c24b8b70 c76c51a3 d192e819 d6990624 f40e3585 106aa070 ' +
+  '19a4c116 1e376c08 2748774c 34b0bcb5 391c0cb3 4ed8aa4a 5b9cca4f 682e6ff3 ' +
+  '748f82ee 78a5636f 84c87814 8cc70208 90befffa a4506ceb bef9a3f7 c67178f2'
+).split(' '), x => parseInt(x, 16));
+
+function sha256(bytes) {
+  const size = (bytes.length + 72) & ~63;
+  const data = new Uint8Array(size);
+  data.set(bytes);
+  data[bytes.length] = 128;
+  const view = new DataView(data.buffer);
+  view.setUint32(size - 4, bytes.length * 8);
+  const h = Uint32Array.of(0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19);
+  const w = new Uint32Array(64);
+  const turn = (x, n) => x >>> n | x << 32 - n;
+  for (let at = 0; at < size; at += 64) {
+    let [a, b, c, d, e, f, g, k] = h;
+    for (let i = 0; i < 64; i++) {
+      if (i < 16) w[i] = view.getUint32(at + i * 4);
+      else {
+        const x = w[i - 15], y = w[i - 2];
+        w[i] = w[i - 16] + w[i - 7] + (turn(x, 7) ^ turn(x, 18) ^ x >>> 3) + (turn(y, 17) ^ turn(y, 19) ^ y >>> 10);
+      }
+      const s = k + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + (e & f ^ ~e & g) + ROUND[i] + w[i] | 0;
+      const t = (turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + (a & b ^ a & c ^ b & c) | 0;
+      k = g; g = f; f = e; e = d + s | 0; d = c; c = b; b = a; a = s + t | 0;
+    }
+    [a, b, c, d, e, f, g, k].forEach((x, i) => { h[i] += x; });
+  }
+  const out = new DataView(new ArrayBuffer(32));
+  h.forEach((x, i) => out.setUint32(i * 4, x));
+  return new Uint8Array(out.buffer);
+}
+
+/* Chiave esadecimale di 32 byte, messaggio ASCII. */
+function hmac(keyHex, message) {
+  const text = new TextEncoder().encode(message);
+  const inner = new Uint8Array(64 + text.length).fill(0x36, 0, 64);
+  const outer = new Uint8Array(96).fill(0x5c, 0, 64);
+  for (let i = 0; i < 32; i++) {
+    const byte = parseInt(keyHex.substr(i * 2, 2), 16);
+    inner[i] ^= byte;
+    outer[i] ^= byte;
+  }
+  inner.set(text, 64);
+  outer.set(sha256(inner), 64);
+  return Array.from(sha256(outer), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+const hmacWorks = () => hmac('000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f', 'off:00112233445566778899aabbccddeeff')
+  === '9f7c9356ab7a2fd85b425e822772af9c2c22039137990b2fb78593da67ee4880';
+
+/* ---------- Chiave ---------- */
+
+const store = {
+  get(name) { try { return localStorage.getItem(name); } catch { return null; } },
+  set(name, value) { try { localStorage.setItem(name, value); } catch { /* memoria non disponibile */ } }
+};
+
+/* Accetta la chiave da sola o l'indirizzo completo che la contiene. */
+function readKey(text) {
+  const found = /(?:^|#k=)([0-9a-f]{64})$/i.exec((text || '').trim());
+  return found && found[1].toLowerCase();
+}
+
+/* Il frammento ha la precedenza, tranne quando l'utente ha incollato una
+   chiave nuova: l'icona della Home conserva per sempre quella vecchia. */
+function loadKey() {
+  const fragment = readKey(location.hash);
+  if (fragment && fragment !== store.get('replaced')) {
+    store.set('key', fragment);
+    return fragment;
+  }
+  return readKey(store.get('key'));
+}
+
+let key = loadKey();
+
+/* ---------- Rete ---------- */
+
+async function call(path, method = 'GET') {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 3000);
+  try {
+    const reply = await fetch(path, { method, signal: stop.signal, cache: 'no-store', credentials: 'omit' });
+    return { status: reply.status, text: await reply.text(), version: reply.headers.get('X-Slidoff-Version') };
+  } catch {
+    return { status: 0, text: '' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* Restituisce lo stato HTTP; -1 se il comando non è mai partito. */
+async function command(action) {
+  const nonce = await call('/v1/nonce');
+  if (nonce.status !== 200 || !/^[0-9a-f]{32}$/.test(nonce.text)) return -1;
+  return (await call(`/v1/${action}/${nonce.text}/${hmac(key, action + ':' + nonce.text)}`, 'POST')).status;
+}
+
+/* ---------- Display a punti ---------- */
+
+/* Sette righe da cinque punti, ognuna una cifra in base 32. */
+const GLYPHS = {
+  O: 'ehhhhhe', N: 'hhpljhh', F: 'vgguggg', 0: 'ehhhhhe', 1: '4c4444e', 2: 'eh1248v', 3: 'v2421he',
+  4: '26aiv22', 5: 'vgu11he', 6: '68guhhe', 7: 'v124888', 8: 'ehhehhe', 9: 'ehhf12c',
+  '-': '000v000', '.': '0004000', '?': 'eh12404', '!': '4444404'
+};
+const COLUMNS = 19, ROWS = 9;
+const lights = [];
+const columns = [];
+
+function buildMatrix() {
+  const make = (parent, name, values) => {
+    const element = document.createElementNS('http://www.w3.org/2000/svg', name);
+    for (const key in values) element.setAttribute(key, values[key]);
+    return parent.appendChild(element);
+  };
+  const base = make($('matrix'), 'g', { class: 'base' });
+  $('matrix').prepend(base);
+  for (let x = 0; x < COLUMNS; x++) {
+    columns.push(make($('lit'), 'g', {}));
+    for (let y = 0; y < ROWS; y++) {
+      const dot = { cx: x + .5, cy: y + .5, r: .36 };
+      make(base, 'circle', dot);
+      lights.push(make(columns[x], 'circle', dot));
+    }
+  }
+}
+
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const EASE = 'cubic-bezier(.2, .8, .2, 1)';
+
+function enter(element, delay = 0, from = 'translateY(10px)') {
+  if (still.matches) return;
+  element.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], { duration: 420, delay, easing: EASE, fill: 'backwards' });
+}
+
+let drawn = null;
+/* I punti cambiano a onda: `origin` è la colonna da cui parte. */
+function draw(text, spoken, origin = 9) {
+  if (text === drawn) return;
+  drawn = text;
+  const left = (COLUMNS - text.length * 6 + 1) / 2;
+  const lit = new Set();
+  [...text].forEach((letter, i) => [...GLYPHS[letter]].forEach((row, y) => {
+    for (let x = 0; x < 5; x++) if (parseInt(row, 32) >> 4 - x & 1) lit.add((left + i * 6 + x) * ROWS + y + 1);
+  }));
+  // Se lo slider ha già spento il display, le lettere vecchie non devono riapparire.
+  const dark = columns.every(column => column.style.opacity === '0');
+  if (dark) {
+    $('lit').classList.add('cut');
+    lights.forEach(light => { light.style.opacity = 0; light.style.transform = 'scale(.3)'; });
+    $('lit').getBoundingClientRect();
+    $('lit').classList.remove('cut');
+  }
+  lights.forEach((light, i) => {
+    const on = lit.has(i);
+    const far = Math.hypot((i / ROWS | 0) - origin, i % ROWS - 4);
+    light.style.transitionDelay = `${far * 16 | 0}ms`;
+    light.style.opacity = +on;
+    light.style.transform = on ? 'none' : 'scale(.3)';
+  });
+  $('matrix').setAttribute('aria-label', spoken);
+}
+
+/* Spegne le colonne da sinistra a destra: a 1 il display è buio. */
+function darken(amount) {
+  columns.forEach((column, x) => { column.style.opacity = Math.min(1, Math.max(0, x + 1 - amount * COLUMNS)); });
+}
+
+/* ---------- Stati ---------- */
+
+const TEXT = {
+  checking: 'Cerco il PC…',
+  ready: 'Acceso',
+  offline: 'PC spento o non raggiungibile',
+  sending: 'Invio il comando…',
+  countdown: 'Si spegne tra',
+  closing: 'Si sta spegnendo…',
+  unsure: 'Controllo se il comando è arrivato…',
+  cancelled: 'Acceso',
+  off: 'Il PC è spento',
+  error: 'Qualcosa non va'
+};
+const DISPLAY = {
+  checking: '...', ready: 'ON', offline: '--', sending: '', closing: '...',
+  unsure: '?', cancelled: 'ON', off: 'OFF', error: '!'
+};
+let state = '';
+let deadline = 0;      // quando Windows inizia a spegnersi
+let misses = 0;        // ping falliti di seguito
+let cancelling = false;
+let afterError = null; // cosa fa il pulsante mostrato con un errore
+
+/* Cambia un testo e lo fa entrare, solo se è davvero diverso. */
+function say(id, text, delay) {
+  if ($(id).textContent === text) return;
+  $(id).textContent = text;
+  enter($(id), delay);
+}
+
+function show(next, big = '', note = '', button = '') {
+  const before = state;
+  state = next;
+  document.body.dataset.state = next;
+  say('text', TEXT[next]);
+  if (next === 'countdown') draw(String(DELAY), `${DELAY} secondi`, COLUMNS - 1);
+  else draw(DISPLAY[next], TEXT[next]);
+  say('big', big, 60);
+  say('note', note, 120);
+  const slider = ['checking', 'ready', 'offline', 'sending'].includes(next);
+  const swapped = $('track').hidden === slider;
+  $('track').hidden = !slider;
+  $('track').classList.toggle('off', next === 'checking' || next === 'offline');
+  $('press').hidden = next !== 'ready';
+  const canCancel = next === 'countdown' || next === 'unsure';
+  $('cancel').hidden = !canCancel;
+  $('cancel').disabled = cancelling;
+  $('again').hidden = !button;
+  $('again').textContent = button;
+  if (button) enter($('again'), 180);
+  if (swapped && slider && before) enter($('track'), 0, 'scale(.94)');
+  if (canCancel && before === 'sending' && !still.matches) {
+    // Il cursore, fermo a fine corsa, si allarga fino a diventare il pulsante.
+    $('cancel').animate([{ clipPath: 'inset(4px 4px 4px calc(100% - 68px) round 36px)' }, { clipPath: 'inset(0 round 36px)' }], { duration: 480, easing: EASE });
+  }
+  if (next !== 'ready' && $('ask').open) $('ask').close();
+  if (next !== 'sending') resetSlider();
+}
+
+function fail(big, note, button, then) {
+  afterError = then;
+  show('error', big, note, button);
+}
+
+const wrongKey = () => fail('Abbina di nuovo il PC', 'La chiave su questo iPhone non è più valida.', 'Inserisci la chiave', () => showPair());
+
+async function turnOff() {
+  if (state !== 'ready') return resetSlider();
+  show('sending');
+  const status = await command('off');
+  if (status === 200) {
+    misses = 0;
+    deadline = Date.now() + DELAY * 1000;
+    show('countdown', '', 'Tocca Annulla per lasciarlo acceso.');
+  } else if (status === 403) wrongKey();
+  else if (status === 500) fail('Windows ha rifiutato', 'Forse uno spegnimento è già programmato. Controlla sul PC e riprova.', 'Riprova', check);
+  else if (status === -1) fail('Comando non inviato', 'Il PC non ha risposto. Controlla che l’iPhone sia collegato al Wi-Fi di casa.', 'Riprova', check);
+  else {
+    // Risposta persa: non si ripete, si osserva che cosa fa il PC.
+    misses = 0;
+    deadline = Date.now() + DELAY * 1000;
+    show('unsure', '', 'La risposta del PC non è arrivata. Potrebbe spegnersi tra poco.');
+  }
+}
+
+async function cancel() {
+  if (cancelling) return;
+  cancelling = true;
+  $('cancel').disabled = true;
+  const status = await command('cancel');
+  cancelling = false;
+  $('cancel').disabled = false;
+  if (status === 200) {
+    show('cancelled', 'Annullato', 'Il PC resta acceso.');
+    setTimeout(() => { if (state === 'cancelled') check(); }, 2000);
+  } else if (status === 403) wrongKey();
+  else if (state !== 'countdown' && state !== 'unsure') return;
+  else if (status === 409) say('note', 'Niente da annullare: lo spegnimento è già iniziato o è stato fermato dal PC.');
+  else say('note', 'Annullamento non riuscito. Riprova.');
+}
+
+function check() {
+  misses = 0;
+  show('checking');
+  ping();
+}
+
+/* L'app aperta può essere più vecchia di quella installata sul PC. Si
+   ricarica da sola se nessuno la sta usando, altrimenti lo propone. */
+function renew(version, idle) {
+  if (!version || version === info.version) return false;
+  const quiet = idle && finger === null && !$('ask').open;
+  // Un solo tentativo automatico per versione: mai ricaricare all'infinito.
+  if (quiet && store.get('renewed') !== version) {
+    store.set('renewed', version);
+    location.reload();
+    return true;
+  }
+  if ($('update').hidden) {
+    $('update').hidden = false;
+    enter($('update'), 0, 'translateY(24px) scale(.96)');
+  }
+  return false;
+}
+
+let returned = true; // la pagina è appena tornata visibile
+let pinging = false;
+async function ping() {
+  if (pinging || document.hidden || $('app').hidden) return;
+  if (!['checking', 'ready', 'offline', 'countdown', 'closing', 'unsure', 'off'].includes(state)) return;
+  pinging = true;
+  const { status, text, version } = await call('/v1/ping');
+  pinging = false;
+  if (document.hidden) return;
+  const alive = status === 200 && text === 'slidoff';
+  // Se è l'iPhone a essere senza rete, il silenzio non dice nulla del PC.
+  if (!alive && navigator.onLine === false && state !== 'checking' && state !== 'ready') return;
+  misses = alive ? 0 : misses + 1;
+  if (alive && ['checking', 'ready', 'offline', 'off'].includes(state)) {
+    if (renew(version, returned || state !== 'ready')) return;
+    returned = false;
+  }
+  if (state === 'checking' || state === 'ready' || state === 'offline') {
+    if (alive && state !== 'ready') show('ready');
+    // Durante il gesto non si toglie lo slider da sotto il dito.
+    else if (!alive && state !== 'offline' && finger === null) show('offline');
+  } else if (state === 'off') {
+    if (alive) show('ready');
+  } else if (state === 'closing' || (state === 'unsure' && Date.now() > deadline)) {
+    if (misses >= 2) show('off', 'Buonanotte');
+    else if (alive && state === 'unsure' && Date.now() > deadline + 20000) {
+      fail('Il PC è ancora acceso', 'Il comando probabilmente non è arrivato.', 'Riprova', check);
+    } else if (alive && Date.now() > deadline + 120000) {
+      fail('Il PC è ancora acceso', 'Qualcosa sta bloccando lo spegnimento, oppure è stato annullato dal PC.', 'Ho capito', check);
+    }
+  }
+}
+
+function tick() {
+  if (state !== 'countdown') return;
+  const left = Math.ceil((deadline - Date.now()) / 1000);
+  if (left > 0) draw(String(left), `${left} secondi`);
+  else {
+    misses = 0;
+    show('closing');
+  }
+}
+
+/* I timer esistono solo con la pagina visibile. */
+let timers = [];
+function schedule() {
+  timers.forEach(clearInterval);
+  timers = [];
+  if (document.hidden) {
+    if (finger !== null) resetSlider();
+    returned = true;
+    return;
+  }
+  tick();
+  ping();
+  timers = [setInterval(ping, 5000), setInterval(tick, 200)];
+}
+
+/* ---------- Slider ---------- */
+
+const track = $('track'), knob = $('knob'), label = $('label');
+let finger = null, grip = 0, place = 0;
+// Con il binario nascosto la larghezza è zero: la corsa resta positiva.
+const travel = () => Math.max(1, track.clientWidth - 72);
+
+function move(x) {
+  place = Math.min(Math.max(x, 0), travel());
+  const done = place / travel();
+  knob.style.transform = `translateX(${place}px)`;
+  label.style.opacity = Math.max(0, 1 - done * 2);
+  darken(Math.min(1, done / .9));
+  track.classList.toggle('armed', done > .9);
+}
+
+function resetSlider() {
+  finger = null;
+  knob.classList.remove('held');
+  track.classList.add('back');
+  $('lit').classList.add('back');
+  move(0);
+}
+
+knob.addEventListener('pointerdown', event => {
+  if (finger !== null || state !== 'ready' || event.button !== 0) return;
+  event.preventDefault();
+  // Se il cursore sta ancora tornando indietro, riparte da dove si trova.
+  // Oltre la soglia però non si afferra: un tocco non deve valere come gesto.
+  const now = new DOMMatrixReadOnly(getComputedStyle(knob).transform).m41;
+  if (now / travel() > .9) return;
+  finger = event.pointerId;
+  knob.setPointerCapture(finger);
+  track.classList.remove('back');
+  $('lit').classList.remove('back');
+  knob.classList.add('held');
+  grip = event.clientX - now;
+  move(now);
+});
+knob.addEventListener('pointermove', event => {
+  if (event.pointerId === finger) move(event.clientX - grip);
+});
+knob.addEventListener('pointerup', event => {
+  if (event.pointerId !== finger) return;
+  move(event.clientX - grip);
+  if (place / travel() <= .9) return resetSlider();
+  finger = null;
+  knob.classList.remove('held');
+  track.classList.add('back');
+  move(travel());
+  turnOff();
+});
+for (const name of ['pointercancel', 'lostpointercapture']) {
+  knob.addEventListener(name, event => { if (event.pointerId === finger) resetSlider(); });
+}
+addEventListener('resize', () => { if (state === 'sending') move(travel()); else if (state === 'ready') resetSlider(); });
+document.addEventListener('contextmenu', event => { if (event.target.tagName !== 'INPUT') event.preventDefault(); });
+
+/* ---------- Pulsanti ---------- */
+
+$('press').onclick = () => $('ask').showModal();
+$('no').onclick = () => $('ask').close();
+$('yes').onclick = () => { $('ask').close(); turnOff(); };
+$('cancel').onclick = cancel;
+$('renew').onclick = () => location.reload();
+$('again').onclick = () => afterError && afterError();
+
+$('copy').onclick = () => {
+  // navigator.clipboard non esiste su HTTP.
+  const field = document.createElement('input');
+  field.value = key;
+  field.readOnly = true;
+  $('copy').after(field);
+  field.focus();
+  field.setSelectionRange(0, 64);
+  const copied = document.execCommand('copy');
+  if (copied) field.remove();
+  $('copied').textContent = copied ? 'Chiave copiata. Incollala nell’app se te la chiede.' : 'Copia la chiave dal campo qui sopra.';
+};
+$('here').onclick = () => showApp();
+
+$('form').onsubmit = event => {
+  event.preventDefault();
+  const typed = readKey($('key').value);
+  $('hint').className = typed ? '' : 'wrong';
+  if (!typed) {
+    $('key').setAttribute('aria-invalid', 'true');
+    $('hint').textContent = 'La chiave ha 64 caratteri, solo cifre e lettere da a ad f. Copiala di nuovo.';
+    return;
+  }
+  const old = readKey(location.hash);
+  store.set('replaced', old && old !== typed ? old : '');
+  store.set('key', key = typed);
+  $('key').value = '';
+  $('hint').textContent = '';
+  $('key').removeAttribute('aria-invalid');
+  start();
+};
+
+/* ---------- Avvio ---------- */
+
+function view(id) {
+  for (const name of ['app', 'setup', 'pair']) $(name).hidden = name !== id;
+  [...$(id).querySelectorAll('.guide > *, header, #dock')].forEach((part, i) => enter(part, i * 45, 'translateY(14px)'));
+}
+function showPair() { view('pair'); }
+function showApp() {
+  view('app');
+  check();
+}
+function start() {
+  if (!hmacWorks()) {
+    view('app');
+    return fail('iPhone non compatibile', 'Il controllo di sicurezza non è riuscito. Aggiorna iOS e riprova.', '', null);
+  }
+  if (!key) return showPair();
+  if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) showApp();
+  else view('setup');
+}
+
+buildMatrix();
+darken(0);
+document.querySelectorAll('.pc').forEach(element => { element.textContent = PC; });
+document.querySelector('.trial').hidden = $('here').hidden = !TRIAL;
+document.addEventListener('visibilitychange', schedule);
+addEventListener('hashchange', () => location.reload());
+start();
+schedule();
+</script>
+</body>
+</html>
