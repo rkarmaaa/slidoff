@@ -7,7 +7,7 @@ use slidoff::config::{Config, DEFAULT_PORT};
 use slidoff::log::Log;
 use slidoff::power::DryRun;
 use slidoff::server::{listen, serve, App};
-use slidoff::{install, service, win};
+use slidoff::{install, mdns, service, win};
 
 const HELP: &str = "\
 Slidoff: scorri sull'iPhone e il PC si spegne.
@@ -77,6 +77,7 @@ fn dry_run(port: u16) -> Result<(), String> {
     let app = App::new(&config, port, &name, power, Log::console(), true).map_err(windows)?;
     println!("[DRY-RUN] MODALITÀ DI PROVA: il PC non verrà spento.");
     install::show_pairing(&config, port)?;
+    mdns::start(&name);
     println!("\n[DRY-RUN] In ascolto sulla porta {port}. Ctrl+C per uscire.");
     serve(listener, Arc::new(app))
 }

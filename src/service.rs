@@ -19,6 +19,7 @@ use windows_sys::Win32::System::Services::{
 
 use crate::config::Config;
 use crate::log::Log;
+use crate::mdns;
 use crate::power::WindowsPower;
 use crate::server::{listen, serve, App};
 use crate::win::{self, check, wide, Code};
@@ -153,6 +154,7 @@ fn start() -> Result<(std::net::TcpListener, Arc<App>), (String, Code)> {
         force: config.force,
     });
     let app = App::new(&config, config.port, &name, power, log(), false).map_err(windows)?;
+    mdns::start(&name);
     log().line(&format!("Servizio avviato sulla porta {}", config.port));
     Ok((listener, Arc::new(app)))
 }

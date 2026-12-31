@@ -26,10 +26,12 @@ Con VoiceOver o una tastiera usa il pulsante "Spegni il PC", che chiede conferma
 | Cosa vedi | Cosa fare |
 |---|---|
 | L'icona apre un errore di connessione | Il PC è spento, oppure l'iPhone non è sul Wi-Fi di casa |
-| Il QR non si apre | Sul PC esegui `slidoff status`: la rete deve essere Privata. Poi prova il secondo QR, con l'indirizzo IP |
+| Il QR non si apre | Sul PC esegui `slidoff status`: la rete deve essere Privata e il nome deve rispondere. Poi prova il secondo QR, con l'indirizzo IP |
 | "PC spento o non raggiungibile" | Controlla il Wi-Fi. L'app riprova da sola |
 | L'app chiede la chiave | In Safari, nella pagina aperta dal QR, tocca "Copia chiave" e incollala nell'app |
 | "Abbina di nuovo il PC" | La chiave è cambiata: elimina l'icona e ripeti l'abbinamento |
 | "Windows ha rifiutato" | Forse uno spegnimento o un riavvio è già programmato sul PC |
+
+Il primo QR usa un nome fisso, `slidoff-<nome-pc>.local`: se il router cambia l'IP del PC, l'icona continua a funzionare. Smette solo se rinomini il PC.
 
 Se usi il QR con l'indirizzo IP, riserva quell'indirizzo al PC nelle impostazioni del router (prenotazione DHCP). Altrimenti può cambiare e l'icona smette di funzionare.

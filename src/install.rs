@@ -31,6 +31,7 @@ use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use crate::auth::to_hex;
 use crate::config::Config;
+use crate::mdns;
 use crate::service::{config_path, data_folder, log_path, NAME};
 use crate::win::{self, check, last_error, wide, Code};
 
@@ -457,23 +458,25 @@ fn remove_firewall_rule() -> Outcome<()> {
 
 fn add_firewall_rule(exe: &Path, port: u16) -> Outcome<()> {
     remove_firewall_rule()?;
-    let added = netsh(&[
-        "add",
-        "rule",
-        FIREWALL_RULE,
-        "dir=in",
-        "action=allow",
-        "protocol=TCP",
-        &format!("localport={port}"),
-        &format!("program={}", exe.display()),
-        "profile=private",
-        "remoteip=localsubnet",
-    ])?;
-    if added {
-        Ok(())
-    } else {
-        Err("Impossibile creare la regola del firewall.".into())
+    // La porta di Slidoff e quella con cui l'iPhone cerca il PC per nome.
+    for (protocol, port) in [("TCP", port), ("UDP", mdns::PORT)] {
+        let added = netsh(&[
+            "add",
+            "rule",
+            FIREWALL_RULE,
+            "dir=in",
+            "action=allow",
+            &format!("protocol={protocol}"),
+            &format!("localport={port}"),
+            &format!("program={}", exe.display()),
+            "profile=private",
+            "remoteip=localsubnet",
+        ])?;
+        if !added {
+            return Err("Impossibile creare la regola del firewall.".into());
+        }
     }
+    Ok(())
 }
 
 /// Reti collegate a Internet con la loro categoria (0 = Pubblica).
@@ -552,17 +555,20 @@ pub fn qr_text(content: &str) -> Outcome<String> {
     Ok(text)
 }
 
-/// Mostra i QR di abbinamento: con il nome del PC e, sotto, con l'indirizzo IP.
+/// Mostra i QR di abbinamento: con il nome fisso e, sotto, con l'indirizzo IP.
 pub fn show_pairing(config: &Config, port: u16) -> Outcome<()> {
     let name = win::computer_name().map_err(explain("Nome del PC non disponibile"))?;
     let key = to_hex(&config.key);
     win::enable_ansi();
-    let link = format!("http://{}.local:{port}/#k={key}", name.to_lowercase());
+    let link = format!("http://{}.local:{port}/#k={key}", mdns::label(&name));
     println!("\nInquadrare con la fotocamera dell'iPhone, collegato alla stessa rete:\n");
     println!("{}\n  {link}\n", qr_text(&link)?);
     if let Some(ip) = lan_address() {
         let link = format!("http://{ip}:{port}/#k={key}");
-        println!("Solo se il primo QR non si apre, usare l'indirizzo IP:\n");
+        println!(
+            "Solo se il primo QR non si apre, usare l'indirizzo IP.\n\
+             Se il router lo cambia, l'icona smette di funzionare:\n"
+        );
         println!("{}\n  {link}\n", qr_text(&link)?);
     }
     println!(
@@ -676,6 +682,12 @@ pub fn status() -> Outcome<()> {
             "assente"
         }
     );
+    let name = win::computer_name().map_err(explain("Nome del PC non disponibile"))?;
+    let label = mdns::label(&name);
+    match mdns::lookup(&name, Duration::from_secs(3)) {
+        Some(ip) => println!("Nome:      {label}.local, ora {ip}"),
+        None => println!("Nome:      {label}.local non risponde"),
+    }
     show_networks()
 }
 

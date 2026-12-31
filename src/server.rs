@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crate::auth::{to_hex, verify, Action, Key, Nonces};
 use crate::config::Config;
 use crate::log::Log;
+use crate::mdns;
 use crate::power::{Controller, Outcome, Power};
 use crate::win;
 
@@ -24,6 +25,8 @@ pub struct App {
     key: Key,
     port: u16,
     name: String,
+    /// Nome fisso annunciato da `mdns`.
+    alias: String,
     page: String,
     page_headers: String,
     ping_headers: String,
@@ -60,6 +63,7 @@ impl App {
             key: config.key,
             port,
             name: name.to_owned(),
+            alias: mdns::label(name),
             page,
             page_headers,
             ping_headers: format!("X-Slidoff-Version: {version}\r\n"),
@@ -407,7 +411,8 @@ fn handle(app: &App, stream: &mut TcpStream) -> Option<()> {
     loop {
         match parse(&buffer[..used]) {
             Parsed::Ready(request) => {
-                if !host_allowed(request.host, &app.name, local, app.port) {
+                let allowed = |name| host_allowed(request.host, name, local, app.port);
+                if !allowed(&app.name) && !allowed(&app.alias) {
                     app.log.reject(
                         &format!("Richiesta rifiutata da {peer}: Host non valido"),
                         Instant::now(),

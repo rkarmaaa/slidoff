@@ -94,7 +94,7 @@ sequenceDiagram
     P-->>I: ok, spegnimento tra 10 secondi
 ```
 
-Il servizio gira con l'account limitato `LocalService`, accetta solo indirizzi privati e il firewall lo apre alla sola rete locale.
+Il servizio gira con l'account limitato `LocalService`, accetta solo indirizzi privati e il firewall lo apre alla sola rete locale: la porta TCP di Slidoff e la UDP 5353, con cui l'iPhone trova il PC per nome (mDNS).
 
 <details>
 <summary><b>Rischi accettati</b></summary>
@@ -139,7 +139,7 @@ Da completare su PC e iPhone reali.
 
 Prova sull'iPhone (M0), possibile anche con `slidoff run --dry-run`:
 
-- [ ] La pagina si apre con `<nome-pc>.local`
+- [ ] La pagina si apre con `slidoff-<nome-pc>.local`, anche dopo un cambio di IP del PC
 - [ ] Dalla schermata Home si apre a tutto schermo
 - [ ] La chiave resta dopo l'aggiunta alla Home, la chiusura e il riavvio dell'iPhone
 - [ ] Lo slider è fluido e la pagina non scorre durante il gesto

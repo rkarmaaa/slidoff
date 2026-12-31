@@ -7,6 +7,7 @@ pub mod auth;
 pub mod config;
 pub mod install;
 pub mod log;
+pub mod mdns;
 pub mod power;
 pub mod server;
 pub mod service;
