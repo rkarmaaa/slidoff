@@ -26,7 +26,7 @@ Il PC serve una pagina web nella rete di casa. La aggiungi alla schermata Home d
 - **Accessibile.** Funziona con VoiceOver, tastiera, testo ingrandito e Riduci movimento.
 
 > [!WARNING]
-> Per impostazione predefinita lo spegnimento chiude i programmi senza chiedere: **il lavoro non salvato va perso**. Puoi annullare dall'iPhone o dal PC con `shutdown /a`.
+> Per impostazione predefinita lo spegnimento chiude i programmi senza chiedere: **il lavoro non salvato va perso**. Puoi annullare dall'iPhone o dalla notifica che compare sul PC.
 
 ## Installazione
 
@@ -61,11 +61,17 @@ Dopo l'installazione il programma è in `C:\Program Files\Slidoff\slidoff.exe`.
 | `slidoff install` | Installa o aggiorna, mantenendo la chiave |
 | `slidoff pair` | Mostra di nuovo il QR |
 | `slidoff rekey` | Crea una chiave nuova e invalida la vecchia |
-| `slidoff status` | Stato di servizio, porta, rete e firewall |
-| `slidoff uninstall` | Rimuove servizio, regola del firewall e file |
-| `slidoff run --dry-run` | Prova in console, senza spegnere davvero |
+| `slidoff status` | Stato di servizio, porta, rete, firewall e notifica |
+| `slidoff uninstall` | Rimuove servizio, notifica, regole del firewall e file |
+| `slidoff run --dry-run` | Prova in console, senza spegnere davvero. Con `--notify` prova anche l'avviso sul PC |
 
 Tutti tranne `run` richiedono un terminale amministratore.
+
+### Annullare dal PC
+
+Durante il conto alla rovescia Windows mostra una notifica con **Annulla spegnimento**, e l'iPhone segnala che è stato fermato dal PC. Con Non disturbare, un gioco a schermo intero o le notifiche disattivate compare invece una finestra con **Annulla**.
+
+La mostra `slidoff notify`, un processo senza privilegi avviato a ogni accesso dall'attività pianificata `Slidoff`. Se non è attivo, per esempio prima dell'accesso, il conto alla rovescia lo fa Windows con il suo avviso: in quel caso si annulla con `shutdown /a`.
 
 ## Configurazione
 

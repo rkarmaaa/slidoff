@@ -2,6 +2,7 @@
 
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -18,7 +19,7 @@ pub const MAX_CONNECTIONS: usize = 4;
 pub const CONNECTION_LIFE: Duration = Duration::from_secs(3);
 
 const PAGE: &str = include_str!("../web/index.html");
-const ICON: &[u8] = include_bytes!("../web/icon.png");
+pub const ICON: &[u8] = include_bytes!("../web/icon.png");
 
 /// Tutto ciò che serve a rispondere alle richieste.
 pub struct App {
@@ -29,7 +30,9 @@ pub struct App {
     alias: String,
     page: String,
     page_headers: String,
-    ping_headers: String,
+    /// Intestazioni di `ping`: normali e dopo un annullamento dal PC.
+    ping_headers: [String; 2],
+    stopped: AtomicBool,
     nonces: Mutex<Nonces>,
     power: Mutex<Controller>,
     log: Log,
@@ -66,7 +69,9 @@ impl App {
             alias: mdns::label(name),
             page,
             page_headers,
-            ping_headers: format!("X-Slidoff-Version: {version}\r\n"),
+            ping_headers: ["", "X-Slidoff-Stopped: 1\r\n"]
+                .map(|extra| format!("X-Slidoff-Version: {version}\r\n{extra}")),
+            stopped: AtomicBool::new(false),
             nonces: Mutex::default(),
             power: Mutex::new(Controller::new(power, config.delay)),
             log,
@@ -89,7 +94,7 @@ impl App {
                 body: ICON.into(),
             },
             ("GET", "/v1/ping") => Response {
-                headers: &self.ping_headers,
+                headers: &self.ping_headers[self.stopped.load(Ordering::Relaxed) as usize],
                 ..Response::text(200, "slidoff")
             },
             ("GET", "/v1/nonce") => {
@@ -111,6 +116,21 @@ impl App {
                 None => Response::empty(404),
             },
             _ => Response::empty(404),
+        }
+    }
+
+    /// Annulla premuto sul PC. L'iPhone lo scopre con il `ping` successivo.
+    pub fn cancel_here(&self) {
+        let outcome = lock(&self.power).cancel(Instant::now());
+        match outcome {
+            Outcome::Done => {
+                self.stopped.store(true, Ordering::Relaxed);
+                self.log.line("Spegnimento annullato dal PC");
+            }
+            Outcome::Nothing => {}
+            Outcome::Failed(code) => self
+                .log
+                .line(&format!("Errore {code}: annullamento dal PC non riuscito")),
         }
     }
 
@@ -136,6 +156,9 @@ impl App {
         };
         match outcome {
             Outcome::Done => {
+                if matches!(action, Action::Off) {
+                    self.stopped.store(false, Ordering::Relaxed);
+                }
                 self.log.line(done);
                 Response::text(200, "ok")
             }

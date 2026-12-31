@@ -18,6 +18,11 @@ pub const PORT: u16 = 5353;
 const TTL: u32 = 60;
 /// Ogni quanto si controlla se gli indirizzi del PC sono cambiati.
 const REFRESH: Duration = Duration::from_secs(15);
+/// Ogni quanto si ricomincia da capo. Dopo una sospensione o un cavo staccato
+/// Windows può smettere di consegnare le domande anche se l'IP è lo stesso.
+const RENEW: Duration = Duration::from_secs(60);
+/// Attesa quando la rete non è pronta, per esempio all'avvio del PC.
+const RETRY: Duration = Duration::from_secs(5);
 
 const TYPE_A: u16 = 1;
 const TYPE_NSEC: u16 = 47;
@@ -48,8 +53,9 @@ pub fn start(computer: &str) {
         .spawn(move || {
             let label = label(&computer);
             loop {
-                let _ = respond(&computer, &label);
-                thread::sleep(REFRESH);
+                if respond(&computer, &label).is_err() {
+                    thread::sleep(RETRY);
+                }
             }
         });
 }
@@ -79,26 +85,30 @@ fn open() -> std::io::Result<UdpSocket> {
     Ok(socket.into())
 }
 
+/// Risponde finché gli indirizzi non cambiano, al massimo per `RENEW`.
 fn respond(computer: &str, label: &str) -> std::io::Result<()> {
+    let current = addresses(computer);
+    if current.is_empty() {
+        return Err(ErrorKind::NetworkUnreachable.into());
+    }
     let socket = open()?;
-    let mut current: Vec<Ipv4Addr> = Vec::new();
-    let mut checked: Option<Instant> = None;
+    for ip in &current {
+        let _ = socket.join_multicast_v4(&GROUP, ip);
+        // Annuncia l'indirizzo a chi ne ricorda uno vecchio.
+        let _ = multicast(&socket, *ip, &answer(label, *ip, None));
+    }
+    let opened = Instant::now();
+    let mut checked = opened;
     let mut buffer = [0u8; 9000];
     loop {
-        if checked.is_none_or(|at| at.elapsed() >= REFRESH) {
-            let now = addresses(computer);
-            if now != current {
-                for ip in &current {
-                    let _ = socket.leave_multicast_v4(&GROUP, ip);
-                }
-                for ip in &now {
-                    let _ = socket.join_multicast_v4(&GROUP, ip);
-                    // Annuncia il nuovo indirizzo a chi ricorda il vecchio.
-                    let _ = multicast(&socket, *ip, &answer(label, *ip, None));
-                }
-                current = now;
+        if opened.elapsed() >= RENEW {
+            return Ok(());
+        }
+        if checked.elapsed() >= REFRESH {
+            if addresses(computer) != current {
+                return Ok(());
             }
-            checked = Some(Instant::now());
+            checked = Instant::now();
         }
         socket.set_read_timeout(Some(REFRESH))?;
         let (size, sender) = match socket.recv_from(&mut buffer) {

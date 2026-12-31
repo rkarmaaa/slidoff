@@ -23,6 +23,10 @@ use crate::win::{check, last_error, wide, Code, Token};
 pub trait Power: Send {
     fn start(&mut self, delay: u32) -> Result<(), Code>;
     fn abort(&mut self) -> Result<(), Code>;
+    /// Controlla in anticipo che lo spegnimento sia permesso.
+    fn ready(&mut self) -> Result<(), Code> {
+        Ok(())
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -115,6 +119,10 @@ impl Power for WindowsPower {
         enable_shutdown_privilege()?;
         // SAFETY: nome nullo indica il computer locale.
         check(unsafe { AbortSystemShutdownW(null()) })
+    }
+
+    fn ready(&mut self) -> Result<(), Code> {
+        enable_shutdown_privilege()
     }
 }
 

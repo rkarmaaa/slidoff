@@ -32,6 +32,7 @@ use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 use crate::auth::to_hex;
 use crate::config::Config;
 use crate::mdns;
+use crate::notice;
 use crate::service::{config_path, data_folder, log_path, NAME};
 use crate::win::{self, check, last_error, wide, Code};
 
@@ -479,6 +480,105 @@ fn add_firewall_rule(exe: &Path, port: u16) -> Outcome<()> {
     Ok(())
 }
 
+// --------------------------------------------------------- avviso sul PC
+
+/// Attività pianificata che avvia l'avviso, senza privilegi, a ogni accesso.
+const TASK: &str = "Slidoff";
+/// Nome e icona mostrati da Windows nella notifica.
+const APP_KEY: &str = r"HKLM\SOFTWARE\Classes\AppUserModelId\Slidoff";
+const ICON: &str = "icona.png";
+const TASK_FILE: &str = "avviso.xml";
+
+fn run_quietly(program: &str, arguments: &[&str]) -> Outcome<bool> {
+    Ok(system_command(program)?
+        .args(arguments)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(explain_io("Impossibile eseguire un comando di Windows"))?
+        .success())
+}
+
+/// `conhost --headless` evita che si apra una finestra nera. Il gruppo
+/// S-1-5-32-545 (Users) fa partire un avviso nella sessione di ogni utente.
+fn task_xml(conhost: &Path, exe: &Path, delay: u32) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+<RegistrationInfo><Description>Notifica per annullare lo spegnimento chiesto dall'iPhone.</Description></RegistrationInfo>
+<Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>
+<Principals><Principal id="Author"><GroupId>S-1-5-32-545</GroupId><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+<Settings>
+<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>
+<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+<Hidden>true</Hidden>
+<RestartOnFailure><Interval>PT1M</Interval><Count>3</Count></RestartOnFailure>
+</Settings>
+<Actions Context="Author"><Exec><Command>{}</Command><Arguments>--headless "{}" notify {delay}</Arguments></Exec></Actions>
+</Task>"#,
+        conhost.display(),
+        exe.display()
+    )
+}
+
+fn install_notice(folder: &Path, exe: &Path, delay: u32) -> Outcome<()> {
+    let failed = || "Impossibile preparare la notifica sul PC.".to_string();
+    let icon = folder.join(ICON);
+    fs::write(&icon, crate::server::ICON).map_err(explain_io("Icona non copiata"))?;
+    let icon = icon.display().to_string();
+    for (name, value) in [("DisplayName", "Slidoff"), ("IconUri", &icon)] {
+        let arguments = [
+            "add", APP_KEY, "/v", name, "/t", "REG_SZ", "/d", value, "/f",
+        ];
+        if !run_quietly("reg.exe", &arguments)? {
+            return Err(failed());
+        }
+    }
+
+    let system = win::system_folder().map_err(explain("Cartella di sistema non trovata"))?;
+    let xml: Vec<u8> = std::iter::once(0xFEFF)
+        .chain(task_xml(&system.join("conhost.exe"), exe, delay).encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let file = folder.join(TASK_FILE);
+    fs::write(&file, xml).map_err(explain_io("Attività non preparata"))?;
+    let path = file.display().to_string();
+    let created = run_quietly(
+        "schtasks.exe",
+        &["/create", "/tn", TASK, "/xml", &path, "/f"],
+    );
+    remove(fs::remove_file(&file))?;
+    if !created? {
+        return Err(failed());
+    }
+
+    let _ = run_quietly("schtasks.exe", &["/run", "/tn", TASK])?;
+    let limit = Instant::now() + Duration::from_secs(5);
+    while !notice::running() && Instant::now() < limit {
+        sleep(Duration::from_millis(100));
+    }
+    if !notice::running() {
+        println!("La notifica con Annulla sarà attiva dal prossimo accesso a Windows.");
+    }
+    Ok(())
+}
+
+fn remove_notice(folder: &Path) -> Outcome<()> {
+    if run_quietly("schtasks.exe", &["/query", "/tn", TASK])?
+        && !run_quietly("schtasks.exe", &["/delete", "/tn", TASK, "/f"])?
+    {
+        return Err("Impossibile rimuovere l'attività pianificata.".into());
+    }
+    if run_quietly("reg.exe", &["query", APP_KEY])?
+        && !run_quietly("reg.exe", &["delete", APP_KEY, "/f"])?
+    {
+        return Err("Impossibile rimuovere la voce delle notifiche.".into());
+    }
+    remove(fs::remove_file(folder.join(ICON)))
+}
+
 /// Reti collegate a Internet con la loro categoria (0 = Pubblica).
 fn networks() -> Outcome<Vec<(String, bool)>> {
     const SCRIPT: &str = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;\
@@ -599,6 +699,7 @@ pub fn install() -> Outcome<()> {
     if let Some(service) = open_service(&manager, SERVICE_STOP | SERVICE_QUERY_STATUS)? {
         stop(&service)?;
     }
+    notice::quit_all();
 
     let folder = win::program_files()
         .map_err(explain("Cartella dei programmi non trovata"))?
@@ -610,6 +711,7 @@ pub fn install() -> Outcome<()> {
     let service = configure_service(&manager, &exe)?;
     add_firewall_rule(&exe, config.port)?;
     start(&service)?;
+    install_notice(&folder, &exe, config.delay)?;
     println!("Slidoff è installato e attivo sulla porta {}.", config.port);
     show_networks()?;
     show_pairing(&config, config.port)
@@ -688,6 +790,14 @@ pub fn status() -> Outcome<()> {
         Some(ip) => println!("Nome:      {label}.local, ora {ip}"),
         None => println!("Nome:      {label}.local non risponde"),
     }
+    println!(
+        "Notifica:  {}",
+        if notice::running() {
+            "attiva"
+        } else {
+            "non attiva, avvisa Windows"
+        }
+    );
     show_networks()
 }
 
@@ -700,6 +810,7 @@ pub fn uninstall() -> Outcome<()> {
             .map_err(explain("Impossibile rimuovere il servizio"))?;
     }
     remove_firewall_rule()?;
+    notice::quit_all();
 
     // Si eliminano solo i file di Slidoff: eventuali altri file restano.
     let data = data_folder().map_err(explain("Cartella dei dati non trovata"))?;
@@ -711,6 +822,7 @@ pub fn uninstall() -> Outcome<()> {
     let folder = win::program_files()
         .map_err(explain("Cartella dei programmi non trovata"))?
         .join(NAME);
+    remove_notice(&folder)?;
     let exe = folder.join(EXE);
     if std::env::current_exe().is_ok_and(|current| same_file(&current, &exe)) {
         // Un programma in esecuzione non può eliminare se stesso: se ne

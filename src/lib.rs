@@ -8,6 +8,7 @@ pub mod config;
 pub mod install;
 pub mod log;
 pub mod mdns;
+pub mod notice;
 pub mod power;
 pub mod server;
 pub mod service;

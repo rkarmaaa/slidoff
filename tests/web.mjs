@@ -193,6 +193,30 @@ const tests = {
     return page;
   },
 
+  async 'annullato dal PC, risposta persa'(server) {
+    const page = await open(server.base + '#k=' + server.key);
+    await page.state('ready');
+    // Un solo ping perso non deve far sembrare scollegato il PC.
+    await page.run(`{ const real = fetch; let lost = 0; window.seenOffline = false;
+      new MutationObserver(() => { if (state === 'offline') seenOffline = true; }).observe(document.body, { attributes: true });
+      window.fetch = async (path, options) => {
+        if (path !== '/v1/ping') return real(path, options);
+        if (!lost++) throw new Error('persa');
+        const reply = await real(path, options);
+        if (!window.stoppedHere) return reply;
+        return new Response(await reply.text(), { headers: { 'X-Slidoff-Version': info.version, 'X-Slidoff-Stopped': '1' } });
+      }; ping(); }`);
+    await wait(1500);
+    assert.equal(await page.run('seenOffline'), false, 'resta collegato');
+    await page.slide(1);
+    await page.state('countdown');
+    await page.run('window.stoppedHere = true; 0');
+    await page.state('cancelled');
+    await page.seen('Fermato dal PC');
+    await page.state('ready');
+    return page;
+  },
+
   async 'soglia, tocco sul binario, gesto interrotto'(server) {
     const page = await open(server.base + '#k=' + server.key);
     await page.state('ready');

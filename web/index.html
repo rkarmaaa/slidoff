@@ -410,7 +410,7 @@ async function call(path, method = 'GET') {
   const timer = setTimeout(() => stop.abort(), 3000);
   try {
     const reply = await fetch(path, { method, signal: stop.signal, cache: 'no-store', credentials: 'omit' });
-    return { status: reply.status, text: await reply.text(), version: reply.headers.get('X-Slidoff-Version') };
+    return { status: reply.status, text: await reply.text(), version: reply.headers.get('X-Slidoff-Version'), stopped: reply.headers.has('X-Slidoff-Stopped') };
   } catch {
     return { status: 0, text: '' };
   } finally {
@@ -624,12 +624,15 @@ function renew(version, idle) {
 
 let returned = true; // la pagina è appena tornata visibile
 let pinging = false;
+let lastPing = 0;
 async function ping() {
   if (pinging || document.hidden || $('app').hidden) return;
   if (!['checking', 'ready', 'offline', 'countdown', 'closing', 'unsure', 'off'].includes(state)) return;
   pinging = true;
-  const { status, text, version } = await call('/v1/ping');
+  const before = state;
+  const { status, text, version, stopped } = await call('/v1/ping');
   pinging = false;
+  lastPing = Date.now();
   if (document.hidden) return;
   const alive = status === 200 && text === 'slidoff';
   // Se è l'iPhone a essere senza rete, il silenzio non dice nulla del PC.
@@ -639,9 +642,17 @@ async function ping() {
     if (renew(version, returned || state !== 'ready')) return;
     returned = false;
   }
+  // Conta solo una risposta chiesta dopo il comando: prima vale per il precedente.
+  if (alive && stopped && before === state && !cancelling && ['countdown', 'closing'].includes(state)) {
+    show('cancelled', 'Annullato', 'Fermato dal PC, che resta acceso.');
+    setTimeout(() => { if (state === 'cancelled') check(); }, 4000);
+    return;
+  }
   if (state === 'checking' || state === 'ready' || state === 'offline') {
     if (alive && state !== 'ready') show('ready');
     // Durante il gesto non si toglie lo slider da sotto il dito.
+    // Una risposta persa capita con il Wi-Fi: prima di dirlo si riprova subito.
+    else if (!alive && state === 'ready' && misses < 2) setTimeout(ping, 500);
     else if (!alive && state !== 'offline' && finger === null) show('offline');
   } else if (state === 'off') {
     if (alive) show('ready');
@@ -658,6 +669,8 @@ async function ping() {
 function tick() {
   if (state !== 'countdown') return;
   const left = Math.ceil((deadline - Date.now()) / 1000);
+  // Più spesso del solito: qualcuno può annullare dal PC.
+  if (Date.now() - lastPing > 1000) ping();
   if (left > 0) draw(String(left), `${left} secondi`);
   else {
     misses = 0;

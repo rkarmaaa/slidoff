@@ -20,7 +20,8 @@ use windows_sys::Win32::System::Services::{
 use crate::config::Config;
 use crate::log::Log;
 use crate::mdns;
-use crate::power::WindowsPower;
+use crate::notice::{Signals, WithNotice, SERVICE_SCOPE};
+use crate::power::{Power, WindowsPower};
 use crate::server::{listen, serve, App};
 use crate::win::{self, check, wide, Code};
 
@@ -150,11 +151,24 @@ fn start() -> Result<(std::net::TcpListener, Arc<App>), (String, Code)> {
         )
     })?;
     let name = win::computer_name().map_err(windows)?;
-    let power = Box::new(WindowsPower {
+    let power = WindowsPower {
         force: config.force,
-    });
-    let app = App::new(&config, config.port, &name, power, log(), false).map_err(windows)?;
+    };
+    // Senza avviso sul PC lo spegnimento deve funzionare lo stesso.
+    let signals = Signals::create(SERVICE_SCOPE)
+        .inspect_err(|code| log().line(&format!("Errore {code}: avviso sul PC non disponibile")))
+        .ok();
+    let power: Box<dyn Power> = match &signals {
+        Some(signals) => Box::new(WithNotice::new(power, signals.clone(), log())),
+        None => Box::new(power),
+    };
+    let app =
+        Arc::new(App::new(&config, config.port, &name, power, log(), false).map_err(windows)?);
+    if let Some(signals) = signals {
+        let app = app.clone();
+        signals.on_cancel(move || app.cancel_here());
+    }
     mdns::start(&name);
     log().line(&format!("Servizio avviato sulla porta {}", config.port));
-    Ok((listener, Arc::new(app)))
+    Ok((listener, app))
 }
